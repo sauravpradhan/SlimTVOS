@@ -615,6 +615,10 @@ final class DreamView extends View implements Choreographer.FrameCallback, HomeD
             }
             String stale = HomeData.staleness(data.pricesAt, 5 * 60_000L);
             if (!stale.isEmpty() && n > 0) c.drawText(stale, right - total - 24 * k - cornerStale.measureText(stale), base, cornerStale);
+            if (Prefs.githubWidget()) {
+                float ghTop = base + (n > 0 ? 45 : 24) * k;
+                GithubWidget.draw(c, right, ghTop, data.github, k, true);
+            }
         } finally {
             chrome.endRecording();
         }
@@ -874,6 +878,12 @@ final class DreamView extends View implements Choreographer.FrameCallback, HomeD
         float clockBase = h * 0.5f + clockCap / 2 - 10 * k;
         c.drawText(date, cx, clockBase - clockCap - 34 * k, datePaint);
         c.drawText(clock, cx, clockBase, clockPaint);
+
+        if (Prefs.githubWidget()) {
+            float ghTop = h * 0.5f - 40 * k;
+            float ghRight = w - 80 * k;
+            GithubWidget.draw(c, ghRight, ghTop, data.github, k, true);
+        }
 
         // Weather: symbol, temperature, high and low, centered under the clock.
         HomeData.Weather wx = data.weather;

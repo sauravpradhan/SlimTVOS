@@ -704,7 +704,7 @@ public class SettingsActivity extends Activity {
         /** Home Settings: language, temperature, theme, my photos, sounds, watch from the screensaver, weather, city, forecast,
          *  now playing, quotes, then one row per coin. */
         private static final int PHOTOS_ROW = 3, SAVER_ROW = 5, WEATHER_ROW = 6, CITY_ROW = 7, FORECAST_ROW = 8, PLAYING_ROW = 9,
-                QUOTES_ROW = 10, COIN_ROWS = 11;
+                QUOTES_ROW = 10, GITHUB_WIDGET_ROW = 11, GITHUB_USER_ROW = 12, COIN_ROWS = 13;
         /** Home Settings rows on screen at once (what fits above the hints at 1080p); a longer list scrolls. */
         private static final int SETTINGS_VISIBLE = 10;
 
@@ -725,6 +725,8 @@ public class SettingsActivity extends Activity {
             l.add(Ui.tr("Forecast"));
             l.add(Ui.tr("Now Playing widget"));
             l.add(Ui.tr("Quotes widget"));
+            l.add(Ui.tr("GitHub Repositories"));
+            l.add(Ui.tr("GitHub Username"));
             l.add("Bitcoin");
             l.add("Ethereum");
             l.add("Solana");
@@ -751,6 +753,8 @@ public class SettingsActivity extends Activity {
             v[FORECAST_ROW] = Prefs.forecast().equals("days") ? Ui.tr("Next days") : Ui.tr("Next hours");
             v[PLAYING_ROW] = onOff(Prefs.nowPlaying());
             v[QUOTES_ROW] = onOff(Prefs.quotes());
+            v[GITHUB_WIDGET_ROW] = onOff(Prefs.githubWidget());
+            v[GITHUB_USER_ROW] = Prefs.githubUser().isEmpty() ? "—" : Prefs.githubUser();
             // No quotes widget, nowhere to show prices: the coins read as off (and stay locked) until it is back on.
             for (int i = COIN_ROWS; i < v.length; i++) v[i] = onOff(Prefs.quotes() && Prefs.coin(i - COIN_ROWS));
             return v;
@@ -1029,6 +1033,8 @@ public class SettingsActivity extends Activity {
                     HomeMode.nowPlayingAccess(getContext());
                     break;
                 case QUOTES_ROW: Prefs.setQuotes(!Prefs.quotes()); break;
+                case GITHUB_WIDGET_ROW: Prefs.setGithubWidget(!Prefs.githubWidget()); break;
+                case GITHUB_USER_ROW: askGithubUser(); return;
                 default:
                     if (!Prefs.quotes()) return;
                     Prefs.setCoin(row - COIN_ROWS, !Prefs.coin(row - COIN_ROWS));
@@ -1052,6 +1058,32 @@ public class SettingsActivity extends Activity {
             field.setOnEditorActionListener((v, action, event) -> {
                 dialog.dismiss();
                 searchCity(field.getText().toString());
+                return true;
+            });
+            dialog.show();
+        }
+
+        private void askGithubUser() {
+            EditText field = new EditText(activity);
+            field.setSingleLine(true);
+            field.setText(Prefs.githubUser());
+            field.setHint("spradhan");
+            field.setImeOptions(EditorInfo.IME_ACTION_DONE);
+            AlertDialog dialog = new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle(Ui.tr("GitHub Username"))
+                    .setView(field)
+                    .setPositiveButton(Ui.tr("Save"), (d, which) -> {
+                        Prefs.setGithubUser(field.getText().toString());
+                        HomeData.get(getContext()).settingsChanged();
+                        invalidate();
+                    })
+                    .setNegativeButton(Ui.tr("Cancel"), null)
+                    .create();
+            field.setOnEditorActionListener((v, action, event) -> {
+                dialog.dismiss();
+                Prefs.setGithubUser(field.getText().toString());
+                HomeData.get(getContext()).settingsChanged();
+                invalidate();
                 return true;
             });
             dialog.show();
@@ -1359,6 +1391,9 @@ public class SettingsActivity extends Activity {
                 openPicker(PICK_LANGUAGE);
             } else if (screen == HOME_SETTINGS && pickScroll + focus == CITY_ROW) {
                 askCity();
+                return;
+            } else if (screen == HOME_SETTINGS && pickScroll + focus == GITHUB_USER_ROW) {
+                askGithubUser();
                 return;
             } else if (screen == HOME_SETTINGS && pickScroll + focus == PHOTOS_ROW) {
                 askRemovePhotos();

@@ -180,6 +180,25 @@ final class Prefs {
     static boolean coin(int i) { return sp().getBoolean("coin" + i, true); }
     static void setCoin(int i, boolean on) { put("coin" + i, on); }
 
+    static String githubUser() { return sp().getString("githubUser", "spradhan").trim(); }
+    static void setGithubUser(String name) {
+        sp().edit().putString("githubUser", name.trim()).apply();
+        version++;
+    }
+
+    static boolean githubWidget() { return sp().getBoolean("githubWidget", true); }
+    static void setGithubWidget(boolean on) { put("githubWidget", on); }
+
+    /** "graph" (52-week heatmap), "repos" (starred/user repos list), or "both" (graph + repos). */
+    static String githubMode() {
+        String v = sp().getString("githubMode", "both");
+        return v.equals("graph") || v.equals("repos") || v.equals("both") ? v : "both";
+    }
+    static void setGithubMode(String mode) {
+        put("githubMode", mode);
+        version++;
+    }
+
     // MARK: - Shelf
 
     /** Packages on the home shelf, in order; null until the user edits it (then the built-in list applies). */

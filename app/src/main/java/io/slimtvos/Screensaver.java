@@ -21,6 +21,7 @@ public class Screensaver extends DreamService {
         setScreenBright(true);
         view = new DreamView(this);
         setContentView(view);
+        view.start();
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {

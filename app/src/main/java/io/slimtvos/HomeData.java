@@ -2,6 +2,8 @@ package io.slimtvos;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -9,6 +11,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -86,6 +90,8 @@ final class HomeData {
 
     /** Settings changed (city, coins): fetch again now. */
     void settingsChanged() {
+        githubAt = 0;
+        githubFailedAt = 0;
         pricesAt = 0;
         weatherAt = 0;
         pricesFailedAt = 0;
@@ -146,22 +152,40 @@ final class HomeData {
         return instance;
     }
 
+    static final class GithubRepo {
+        String name = "";
+        String fullName = "";
+        String ownerAvatar = "";
+        Bitmap avatar;
+    }
+
+    static final class GithubContributions {
+        String total = "";
+        byte[] levels = new byte[0];
+        String months = "";
+        List<GithubRepo> repos = new ArrayList<>();
+    }
+
     final double[] prices = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
     /** 24 h change (%), in the same order. */
     final double[] changes = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
-    volatile long pricesAt, weatherAt;
+    volatile long pricesAt, weatherAt, githubAt;
     volatile Weather weather = new Weather();
+    volatile GithubContributions github = new GithubContributions();
 
+    private final Context context;
     private final SharedPreferences cache;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final List<Listener> listeners = new ArrayList<>();
-    private volatile boolean fetchingPrices, fetchingWeather;
-    private volatile long pricesFailedAt, weatherFailedAt;
+    private volatile boolean fetchingPrices, fetchingWeather, fetchingGithub;
+    private volatile long pricesFailedAt, weatherFailedAt, githubFailedAt;
+    private volatile String githubFor = "";
     /** The city of the forecast in memory: another process (ScreensaverAlone) can see the city change under it. */
     private volatile String weatherFor = "";
 
     private HomeData(Context c) {
+        this.context = c;
         cache = c.getSharedPreferences("homedata", Context.MODE_PRIVATE);
         inDollars = CURRENCY.equals(cache.getString("dollarsFor", ""));
         try {
@@ -177,6 +201,12 @@ final class HomeData {
                 // Fetched with another query (an older version): shown, and fetched again now.
                 weatherAt = WEATHER_QUERY.equals(cache.getString("weatherQuery", "")) ? cache.getLong("weatherAt", 0) : 0;
                 weatherFor = weatherPlace();
+            }
+            String gLevels = cache.getString("githubLevels", null);
+            if (gLevels != null && Prefs.githubUser().equals(cache.getString("githubUser", ""))) {
+                github = parseGithub(c, gLevels, cache.getString("githubTotal", ""), cache.getString("githubMonths", ""), cache.getString("githubRepos", ""));
+                githubAt = cache.getLong("githubAt", 0);
+                githubFor = Prefs.githubUser();
             }
         } catch (Exception ignored) {}
     }
@@ -241,6 +271,225 @@ final class HomeData {
                 }
             });
         }
+        boolean userChanged = !Prefs.githubUser().equals(githubFor);
+        if (!fetchingGithub && Prefs.githubWidget() && !Prefs.githubUser().isEmpty()
+                && (userChanged || now - githubAt > WEATHER_EVERY || now < githubAt) && !failedRecently(githubFailedAt, now)) {
+            fetchingGithub = true;
+            io.execute(() -> {
+                try {
+                    String user = Prefs.githubUser();
+                    String url = "https://github.com/users/" + URLEncoder.encode(user, "UTF-8") + "/contributions";
+                    String html = get(url, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+                    GithubContributions gc = parseGithubHtml(html);
+                    // Fetch Starred / User Repositories
+                    try {
+                        String userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) FreeMyTV/1.0";
+                        String repoUrl = "https://api.github.com/users/" + URLEncoder.encode(user, "UTF-8") + "/starred?per_page=6";
+                        String repoJson = get(repoUrl, userAgent);
+                        List<GithubRepo> repoList = parseGithubRepos(repoJson);
+                        if (repoList.isEmpty()) {
+                            repoUrl = "https://api.github.com/users/" + URLEncoder.encode(user, "UTF-8") + "/repos?sort=updated&per_page=6";
+                            repoJson = get(repoUrl, userAgent);
+                            repoList = parseGithubRepos(repoJson);
+                        }
+                        if (repoList.isEmpty()) {
+                            repoUrl = "https://api.github.com/search/repositories?q=stars:>10000+topic:android&sort=stars&order=desc&per_page=6";
+                            repoJson = get(repoUrl, userAgent);
+                            repoList = parseGithubSearchRepos(repoJson);
+                        }
+                        for (GithubRepo r : repoList) {
+                            if (!r.ownerAvatar.isEmpty()) {
+                                r.avatar = getAvatar(context, r.ownerAvatar);
+                            }
+                        }
+                        gc.repos = repoList;
+                    } catch (Exception e) {
+                        AppLog.w("github repos: " + e.getMessage());
+                    }
+
+                    github = gc;
+                    githubAt = System.currentTimeMillis();
+                    githubFor = user;
+                    cache.edit().putString("githubLevels", encodeLevels(gc.levels))
+                            .putString("githubTotal", gc.total)
+                            .putString("githubMonths", gc.months)
+                            .putString("githubRepos", encodeRepos(gc.repos))
+                            .putLong("githubAt", githubAt)
+                            .putString("githubUser", user).apply();
+                    notifyListeners();
+                } catch (Exception e) {
+
+                    githubFailedAt = System.currentTimeMillis();
+                    AppLog.w("github: " + e.getMessage());
+                } finally {
+                    fetchingGithub = false;
+                }
+            });
+        }
+    }
+
+    private static List<GithubRepo> parseGithubRepos(String json) {
+        List<GithubRepo> list = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(json);
+            for (int i = 0; i < arr.length() && list.size() < 6; i++) {
+                JSONObject o = arr.getJSONObject(i);
+                GithubRepo r = new GithubRepo();
+                r.name = o.optString("name", "");
+                r.fullName = o.optString("full_name", r.name);
+                JSONObject owner = o.optJSONObject("owner");
+                if (owner != null) r.ownerAvatar = owner.optString("avatar_url", "");
+                if (!r.name.isEmpty()) list.add(r);
+            }
+        } catch (Exception ignored) {}
+        return list;
+    }
+
+    private static List<GithubRepo> parseGithubSearchRepos(String json) {
+        List<GithubRepo> list = new ArrayList<>();
+        try {
+            JSONObject root = new JSONObject(json);
+            JSONArray arr = root.optJSONArray("items");
+            if (arr == null) return list;
+            for (int i = 0; i < arr.length() && list.size() < 6; i++) {
+                JSONObject o = arr.getJSONObject(i);
+                GithubRepo r = new GithubRepo();
+                r.name = o.optString("name", "");
+                r.fullName = o.optString("full_name", r.name);
+                JSONObject owner = o.optJSONObject("owner");
+                if (owner != null) r.ownerAvatar = owner.optString("avatar_url", "");
+                if (!r.name.isEmpty()) list.add(r);
+            }
+        } catch (Exception ignored) {}
+        return list;
+    }
+
+    private static String encodeRepos(List<GithubRepo> repos) {
+        JSONArray arr = new JSONArray();
+        for (GithubRepo r : repos) {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("name", r.name);
+                o.put("full_name", r.fullName);
+                o.put("avatar", r.ownerAvatar);
+                arr.put(o);
+            } catch (Exception ignored) {}
+        }
+        return arr.toString();
+    }
+
+    private static List<GithubRepo> decodeRepos(Context c, String str) {
+        List<GithubRepo> list = new ArrayList<>();
+        if (str == null || str.isEmpty()) return list;
+        try {
+            JSONArray arr = new JSONArray(str);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                GithubRepo r = new GithubRepo();
+                r.name = o.optString("name", "");
+                r.fullName = o.optString("full_name", "");
+                r.ownerAvatar = o.optString("avatar", "");
+                if (!r.ownerAvatar.isEmpty() && c != null) {
+                    r.avatar = getAvatar(c, r.ownerAvatar);
+                }
+                if (!r.name.isEmpty()) list.add(r);
+            }
+        } catch (Exception ignored) {}
+        return list;
+    }
+
+    private static Bitmap getAvatar(Context c, String avatarUrl) {
+        if (avatarUrl == null || avatarUrl.isEmpty() || c == null) return null;
+        String fileName = "avatar_" + Math.abs(avatarUrl.hashCode()) + ".png";
+        File file = new File(c.getCacheDir(), fileName);
+        if (file.exists()) {
+            Bitmap b = BitmapFactory.decodeFile(file.getPath());
+            if (b != null) return b;
+        }
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL(avatarUrl).openConnection();
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(5000);
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+            try (InputStream in = conn.getInputStream()) {
+                Bitmap b = BitmapFactory.decodeStream(in);
+                if (b != null) {
+                    Bitmap small = Ui.downscale(b, 64, 64);
+                    try (FileOutputStream out = new FileOutputStream(file)) {
+                        small.compress(Bitmap.CompressFormat.PNG, 90, out);
+                    }
+                    if (b != small) b.recycle();
+                    return small;
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private static final String[] GITHUB_MONTHS = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+
+    private static GithubContributions parseGithubHtml(String html) {
+        GithubContributions gc = new GithubContributions();
+        java.util.regex.Matcher mTotal = java.util.regex.Pattern.compile("([\\d,]+)\\s+contributions\\s+in\\s+the\\s+last\\s+year", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html);
+        if (mTotal.find()) {
+            gc.total = mTotal.group(1) + " contributions in the last year";
+        } else {
+            java.util.regex.Matcher mTotal2 = java.util.regex.Pattern.compile("([\\d,]+)\\s+contributions", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html);
+            if (mTotal2.find()) {
+                gc.total = mTotal2.group(1) + " contributions in the last year";
+            }
+        }
+
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("<td[^>]+data-date=\"(\\d{4})-(\\d{2})-\\d{2}\"[^>]+data-level=\"([0-4])\"").matcher(html);
+        java.util.List<int[]> days = new java.util.ArrayList<>();
+        while (m.find()) {
+            days.add(new int[] {Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))});
+        }
+
+        int numWeeks = Math.max(1, days.size() / 7);
+        byte[] grid = new byte[numWeeks * 7];
+        StringBuilder monthSb = new StringBuilder();
+        int lastM = -1;
+
+        for (int mIdx = 0; mIdx < days.size(); mIdx++) {
+            int row = mIdx / numWeeks;
+            int col = mIdx % numWeeks;
+            if (row >= 7) continue;
+            int flatIdx = col * 7 + row;
+            int month = days.get(mIdx)[0];
+            int level = days.get(mIdx)[1];
+            grid[flatIdx] = (byte) level;
+
+            if (row == 0 && month != lastM) {
+                if (monthSb.length() > 0) monthSb.append(";");
+                monthSb.append(col).append(":").append(GITHUB_MONTHS[month - 1]);
+                lastM = month;
+            }
+        }
+
+        gc.levels = grid;
+        gc.months = monthSb.toString();
+        return gc;
+    }
+
+    private static String encodeLevels(byte[] levels) {
+        StringBuilder sb = new StringBuilder(levels.length);
+        for (byte b : levels) sb.append((char) ('0' + b));
+        return sb.toString();
+    }
+
+    private static GithubContributions parseGithub(Context c, String levelsStr, String totalStr, String monthsStr, String reposStr) {
+        GithubContributions gc = new GithubContributions();
+        gc.total = totalStr != null ? totalStr : "";
+        gc.months = monthsStr != null ? monthsStr : "";
+        gc.repos = decodeRepos(c, reposStr);
+        if (levelsStr != null) {
+            gc.levels = new byte[levelsStr.length()];
+            for (int i = 0; i < levelsStr.length(); i++) {
+                gc.levels[i] = (byte) (levelsStr.charAt(i) - '0');
+            }
+        }
+        return gc;
     }
 
     private static boolean failedRecently(long at, long now) {
@@ -359,10 +608,14 @@ final class HomeData {
     }
 
     private static String get(String url) throws IOException {
+        return get(url, "FreeMyTV");
+    }
+
+    private static String get(String url, String userAgent) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(6000);
         c.setReadTimeout(6000);
-        c.setRequestProperty("User-Agent", "FreeMyTV");
+        c.setRequestProperty("User-Agent", userAgent);
         try {
             if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
             try (InputStream in = c.getInputStream()) {

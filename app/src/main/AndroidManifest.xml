@@ -152,6 +152,9 @@
                 <action android:name="android.service.dreams.DreamService" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <meta-data
+                android:name="android.service.dream"
+                android:resource="@xml/screensaver" />
         </service>
 
         <!-- The same screensaver on Android 11 to 12L, in the main process (see ScreensaverAlone). -->
@@ -165,6 +168,9 @@
                 <action android:name="android.service.dreams.DreamService" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <meta-data
+                android:name="android.service.dream"
+                android:resource="@xml/screensaver" />
         </service>
 
         <!-- The switches, as background jobs in the main process. -->
