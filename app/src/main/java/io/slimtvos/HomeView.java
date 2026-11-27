@@ -3290,9 +3290,13 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         c.drawText(dateText, x - Ui.leftBearing(lDate, dateText), L_DATE_BASE * k, lDate);
         c.drawText(clockText, x - Ui.leftBearing(lClock, clockText), L_CLOCK_BASE * k, lClock);
         if (Prefs.githubWidget()) {
-            float topY = (L_BUTTON_CY + L_BUTTON / 2 + 45) * k;
+            float topY = (L_BUTTON_CY + L_BUTTON / 2 + 75) * k;
             boolean dark = night > 0.5f;
-            GithubWidget.draw(c, CONTENT_R * k, topY, data.github, k, dark);
+            float fade = 1f;
+            for (int i = 0; i < lightButtons.size(); i++) {
+                fade = Math.min(fade, 1f - Ui.clamp(topFocus[3 + i].value));
+            }
+            GithubWidget.draw(c, CONTENT_R * k, topY, data.github, k, dark, fade);
         }
         HomeData.Weather wx = data.weather;
         if (!Prefs.weather() || Double.isNaN(wx.temp)) return;

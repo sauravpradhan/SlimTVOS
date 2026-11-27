@@ -617,7 +617,7 @@ final class DreamView extends View implements Choreographer.FrameCallback, HomeD
             if (!stale.isEmpty() && n > 0) c.drawText(stale, right - total - 24 * k - cornerStale.measureText(stale), base, cornerStale);
             if (Prefs.githubWidget()) {
                 float ghTop = base + (n > 0 ? 45 : 24) * k;
-                GithubWidget.draw(c, right, ghTop, data.github, k, true);
+                GithubWidget.draw(c, right, ghTop, data.github, k, true, 1f);
             }
         } finally {
             chrome.endRecording();
@@ -882,7 +882,7 @@ final class DreamView extends View implements Choreographer.FrameCallback, HomeD
         if (Prefs.githubWidget()) {
             float ghTop = h * 0.5f - 40 * k;
             float ghRight = w - 80 * k;
-            GithubWidget.draw(c, ghRight, ghTop, data.github, k, true);
+            GithubWidget.draw(c, ghRight, ghTop, data.github, k, true, 1f);
         }
 
         // Weather: symbol, temperature, high and low, centered under the clock.

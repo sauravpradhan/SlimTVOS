@@ -8,7 +8,8 @@ import java.util.List;
 
 /**
  * Renders the Starred Repositories card matching GitHub's official interface,
- * automatically adapting between Dark Theme and Light Theme based on the system theme.
+ * automatically adapting between Dark Theme and Light Theme based on system theme,
+ * and fading out when top buttons are focused.
  */
 final class GithubWidget {
     private GithubWidget() {}
@@ -23,9 +24,9 @@ final class GithubWidget {
     private static final Paint CARD_BORDER = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint FILL_PAINT = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    /** Draws the Starred Repositories card with top-right corner at (right, top), adaptive to Dark/Light theme. */
-    static void draw(Canvas c, float right, float top, HomeData.GithubContributions gc, float k, boolean dark) {
-        if (!Prefs.githubWidget()) return;
+    /** Draws the Starred Repositories card with top-right corner at (right, top), adaptive to theme and focus alpha. */
+    static void draw(Canvas c, float right, float top, HomeData.GithubContributions gc, float k, boolean dark, float alpha) {
+        if (!Prefs.githubWidget() || alpha <= 0.01f) return;
 
         List<HomeData.GithubRepo> repos = gc != null ? gc.repos : null;
         String user = Prefs.githubUser();
@@ -41,14 +42,14 @@ final class GithubWidget {
 
         float left = right - cardW;
 
-        // Theme colors: GitHub Dark vs GitHub Light
-        int cardBgColor = dark ? 0xEE0D1117 : 0xEEF6F8FA;
-        int cardBorderColor = dark ? 0x4430363D : 0x44D0D7DE;
-        int titleColor = dark ? 0xFFF0F6FC : 0xFF1F2328;
-        int subtitleColor = dark ? 0x888B949E : 0xFF656D76;
-        int dividerColor = dark ? 0x3330363D : 0x33D0D7DE;
-        int avatarBgColor = dark ? 0xFF21262D : 0xFFEAEEF2;
-        int avatarTextColor = dark ? 0xFF58A6FF : 0xFF0969DA;
+        // Theme colors scaled by alpha
+        int cardBgColor = Ui.alpha(dark ? 0xEE0D1117 : 0xEEF6F8FA, alpha);
+        int cardBorderColor = Ui.alpha(dark ? 0x4430363D : 0x44D0D7DE, alpha);
+        int titleColor = Ui.alpha(dark ? 0xFFF0F6FC : 0xFF1F2328, alpha);
+        int subtitleColor = Ui.alpha(dark ? 0x888B949E : 0xFF656D76, alpha);
+        int dividerColor = Ui.alpha(dark ? 0x3330363D : 0x33D0D7DE, alpha);
+        int avatarBgColor = Ui.alpha(dark ? 0xFF21262D : 0xFFEAEEF2, alpha);
+        int avatarTextColor = Ui.alpha(dark ? 0xFF58A6FF : 0xFF0969DA, alpha);
 
         // Card Container
         CARD.set(left, top, right, top + cardH);
@@ -100,6 +101,7 @@ final class GithubWidget {
                 AVATAR_PATH.reset();
                 AVATAR_PATH.addRoundRect(CELL, 6f * k, 6f * k, android.graphics.Path.Direction.CW);
                 c.clipPath(AVATAR_PATH);
+                AVATAR_PAINT.setAlpha(Math.round(255 * alpha));
                 c.drawBitmap(repo.avatar, null, CELL, AVATAR_PAINT);
                 c.restore();
             } else {
